@@ -490,6 +490,15 @@ def find_loop_containing_point(
     return None
 
 
+def find_loop_nearest_to_point(loops, points, point):
+    """Index of the loop whose points lie nearest to a 3D point."""
+    distances = [
+        np.linalg.norm(points[loop] - point, axis=1).min()
+        for loop in loops
+    ]
+    return int(np.argmin(distances)) if distances else None
+
+
 def measure_circumference(
     vertices,
     faces,
@@ -497,8 +506,16 @@ def measure_circumference(
     plane_normal,
     selected_point=None,
     tolerance=1e-3,
+    anchor_vertex=None,
 ):
-    """Measure the closed mesh loop containing a selected point."""
+    """Measure the closed mesh loop containing a selected point.
+
+    anchor_vertex (optional): a mesh vertex index. If given, pick the
+    loop nearest to that vertex instead of the loop containing
+    selected_point. The vertex moves with the mesh, so the choice does
+    not depend on a fixed 3D point that can end up outside the body.
+    Default None keeps the original behaviour.
+    """
 
     plane_normal = np.asarray(plane_normal, dtype=float)
     plane_normal /= np.linalg.norm(plane_normal)
@@ -549,13 +566,18 @@ def measure_circumference(
     print(f"  Loop extraction: {time.perf_counter() - t2:.4f} s")
 
     t3 = time.perf_counter()
-    loop_index = find_loop_containing_point(
-        loops,
-        points,
-        selected_point,
-        plane_origin,
-        plane_normal,
-    )
+    if anchor_vertex is not None:
+        loop_index = find_loop_nearest_to_point(
+            loops, points, np.asarray(vertices)[anchor_vertex]
+        )
+    else:
+        loop_index = find_loop_containing_point(
+            loops,
+            points,
+            selected_point,
+            plane_origin,
+            plane_normal,
+        )
 
     if loop_index is None:
         return None, {

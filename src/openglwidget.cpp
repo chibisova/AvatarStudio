@@ -1,5 +1,7 @@
 #include "openglwidget.h"
 
+#include "viewer/displaygeometry.h"
+
 #include <QDebug>
 #include <QVector4D>
 #include <QMatrix4x4>
@@ -7,7 +9,8 @@
 #include <QDir>
 #include <algorithm>
 
-OpenGLWidget::OpenGLWidget(QWidget *parent) : QOpenGLWidget(parent)
+OpenGLWidget::OpenGLWidget(QWidget *parent)
+    : QOpenGLWidget(parent)
 {
     shaderProgram = new QOpenGLShaderProgram();
     setFocusPolicy(Qt::StrongFocus);
@@ -80,16 +83,6 @@ void OpenGLWidget::initializeGL()
 
     qDebug() << "Working directory:" << QDir::currentPath();
 
-    // Load MHR parameters
-    if (!m_mhrData.load("../../models/mhr_identity.bin"))
-    {
-        qWarning() << "Failed to load MHR identity data.";
-        return;
-    }
-
-    m_neutralVertices = m_mhrData.baseVertices();
-    m_currentVertices = m_neutralVertices;
-
     // Load OBJ
     if (objLoader.load("../../models/mhr_identity0.obj"))
     {
@@ -104,17 +97,8 @@ void OpenGLWidget::initializeGL()
     negativeLoaders.resize(3);
     positiveLoaders.resize(3);
 
-    // Use the MHR binary mesh as the initial geometry.
-    m_neutralVertices = m_mhrData.baseVertices();
-
-    m_currentVertices.clear();
-    m_currentVertices.reserve(m_mhrData.faces().size());
-
-    for (std::int32_t index : m_mhrData.faces()) {
-        m_currentVertices.push_back(m_neutralVertices[index]);
-    }
-
-    qDebug() << "Neutral:" << m_neutralVertices.size();
+    // Initial geometry (m_currentVertices) was prepared in the constructor.
+    qDebug() << "Render vertices:" << m_currentVertices.size();
     qDebug() << "Vertices:" << objLoader.triangleVertices().size();
     qDebug() << "Normals:" << objLoader.triangleNormals().size();
 
@@ -158,7 +142,7 @@ void OpenGLWidget::initializeGL()
 
     qDebug() << "Mesh center:" << meshCenter;
 
-    const auto& meshVertices = objLoader.triangleVertices();
+    const auto& meshVertices = m_currentVertices;
 
     shaderProgram->bindAttributeLocation("position", 0);
     shaderProgram->bindAttributeLocation("normal", 1);
@@ -186,12 +170,7 @@ void OpenGLWidget::initializeGL()
     glEnable(GL_DEPTH_TEST);
 
 
-    // Calculate smooth normals for the initial mesh
-    m_currentNormals = calculateSmoothNormals(
-        m_mhrData.baseVertices(),
-        m_mhrData.faces()
-        );
-
+    // Smooth normals for the initial mesh were computed in the constructor.
     // Upload normals
     glGenBuffers(1, &normalVbo);
 
@@ -210,10 +189,8 @@ void OpenGLWidget::initializeGL()
 
     // Create vertex color buffer
     // Create vertex color buffer with a default white color for every vertex.
-    std::vector<QVector3D> initialColors(
-        m_currentVertices.size(),
-        QVector3D(1.0f, 1.0f, 1.0f)
-        );
+    updateColors();
+    const std::vector<QVector3D>& initialColors = m_currentColors;
 
     glGenBuffers(1, &colorVbo);
     glBindBuffer(GL_ARRAY_BUFFER, colorVbo);
@@ -242,6 +219,7 @@ void OpenGLWidget::initializeGL()
     qDebug() << "OpenGL Version:" << reinterpret_cast<const char *>(glGetString(GL_VERSION));
     qDebug() << "OpenGL Vendor:" << reinterpret_cast<const char *>(glGetString(GL_VENDOR));
     qDebug() << "OpenGL Renderer:" << reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+    m_colorsDirty = false;
 }
 
 void OpenGLWidget::resizeGL(int width, int height)
@@ -276,6 +254,18 @@ void OpenGLWidget::paintGL()
             );
 
         m_meshDirty = false;
+    }
+
+    if (m_colorsDirty)
+    {
+        glBindBuffer(GL_ARRAY_BUFFER, colorVbo);
+        glBufferData(
+            GL_ARRAY_BUFFER,
+            m_currentColors.size() * sizeof(QVector3D),
+            m_currentColors.data(),
+            GL_DYNAMIC_DRAW
+            );
+        m_colorsDirty = false;
     }
 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); // clears the frame
@@ -444,52 +434,77 @@ void OpenGLWidget::keyPressEvent(QKeyEvent *event)
     }
 }
 
-// Interpolate mesh for Identity i
-void OpenGLWidget::setIdentityParameter(int index, float value)
+bool OpenGLWidget::displayMesh(const human::HumanMeshPtr& mesh, QString* error)
 {
-    if (index < 0 || index >= identityParameters.size())
-        return;
-
-    identityParameters[index].value = value;
-
-    const int vertexCount = m_mhrData.vertexCount();
-
-    std::vector<QVector3D> result = m_mhrData.baseVertices();
-
-    for (int i = 0; i < vertexCount; ++i)
-    {
-        for (int parameterIndex = 0;
-             parameterIndex < identityParameters.size();
-             ++parameterIndex)
-        {
-            float parameterValue =
-                identityParameters[parameterIndex].value;
-
-            const QVector3D& basis =
-                m_mhrData.identityBasis()[
-                    parameterIndex * vertexCount + i
-            ];
-
-            result[i] += basis * parameterValue;
-        }
+    if (!mesh) {
+        if (error)
+            *error = QStringLiteral("Empty mesh.");
+        return false;
     }
+    if (!mesh->validate(error))
+        return false;
+
+    // Converted copy in the display frame; `mesh` stays untouched.
+    const viewer::DisplayGeometry geometry = viewer::toDisplayGeometry(*mesh);
 
     std::vector<QVector3D> renderVertices;
-    renderVertices.reserve(m_mhrData.faces().size());
+    renderVertices.reserve(geometry.triangles.size());
+    for (std::int32_t index : geometry.triangles)
+        renderVertices.push_back(geometry.positions[index]);
 
-    for (std::int32_t index : m_mhrData.faces())
-    {
-        renderVertices.push_back(result[index]);
+    if (geometry.normals.empty()) {
+        m_currentNormals = calculateSmoothNormals(geometry.positions, geometry.triangles);
+    } else {
+        m_currentNormals.clear();
+        m_currentNormals.reserve(geometry.triangles.size());
+        for (std::int32_t index : geometry.triangles)
+            m_currentNormals.push_back(geometry.normals[index]);
     }
 
-    m_currentNormals = calculateSmoothNormals(
-        result,
-        m_mhrData.faces()
-        );
-
-    m_currentVertices = renderVertices;
+    m_currentVertices = std::move(renderVertices);
+    m_displayTriangles = geometry.triangles;
+    m_mesh = mesh;
+    m_overlay.clear(); // overlays belong to the previous mesh
+    updateColors();
     m_meshDirty = true;
     update();
+    emit meshChanged();
+    return true;
+}
+
+void OpenGLWidget::clearMesh()
+{
+    m_mesh.reset();
+    m_currentVertices.clear();
+    m_currentNormals.clear();
+    m_displayTriangles.clear();
+    m_overlay.clear();
+    updateColors();
+    m_meshDirty = true;
+    update();
+    emit meshChanged();
+}
+
+void OpenGLWidget::setVertexOverlay(std::vector<float> values)
+{
+    if (!values.empty() && (!m_mesh || int(values.size()) != m_mesh->vertexCount()))
+        return;
+    m_overlay = std::move(values);
+    updateColors();
+    update();
+}
+
+void OpenGLWidget::updateColors()
+{
+    if (m_overlay.empty()) {
+        m_currentColors.assign(m_currentVertices.size(), QVector3D(1.0f, 1.0f, 1.0f));
+    } else {
+        m_currentColors.clear();
+        m_currentColors.reserve(m_displayTriangles.size());
+        for (std::int32_t index : m_displayTriangles)
+            m_currentColors.push_back(influenceToColor(m_overlay[index]));
+    }
+    m_colorsDirty = true;
 }
 
 std::vector<QVector3D> OpenGLWidget::calculateSmoothNormals(
@@ -535,59 +550,6 @@ std::vector<QVector3D> OpenGLWidget::calculateSmoothNormals(
     return triangleNormals;
 }
 
-int OpenGLWidget::identityParameterCount() const
-{
-    return static_cast<int>(identityParameters.size());
-}
-
-const OpenGLWidget::IdentityParameter&
-OpenGLWidget::identityParameter(int index) const
-{
-    return identityParameters[index];
-}
-
-// we get index of slider as an input and need to calculate influence of it on every vertex
-std::vector<float> OpenGLWidget::calculateInfluence(int index)
-{
-    const int vertexCount = m_mhrData.vertexCount();
-    std::vector<float> influence(vertexCount);
-
-    if (index >= 0 && index < identityParameters.size()) {
-
-        for (int i = 0; i < vertexCount; ++i){
-
-            const QVector3D& basis =
-                m_mhrData.identityBasis()[index * vertexCount + i];
-
-            influence[i] = basis.length();
-        }
-
-        if (influence.empty()){
-            return influence;
-        } else {
-
-            // Normalize against the maximum displacement magnitude.
-            // This preserves differences in overall influence between parameters.
-            auto maxIt = std::max_element(influence.begin(), influence.end());
-
-            if (maxIt == influence.end() || *maxIt <= 1e-8f) {
-                std::fill(influence.begin(), influence.end(), 0.0f);
-            } else {
-                const float maxInfluence = *maxIt;
-
-                for (auto& value : influence) {
-                    value = std::clamp(value / maxInfluence, 0.0f, 1.0f);
-                }
-            }
-        }
-
-    } else {
-        influence = {};
-    }
-
-    return influence;
-}
-
 QVector3D OpenGLWidget::influenceToColor(float influence)
 {
 
@@ -628,69 +590,4 @@ QVector3D OpenGLWidget::influenceToColor(float influence)
     t = scaled - segment;
 
     return A + t*(B-A);
-}
-
-std::vector<QVector3D> OpenGLWidget::calculateHeatmapColors(int index) {
-
-    std::vector<float> influence = calculateInfluence(index);
-
-    if (influence.empty()) {
-        return {};
-    }
-
-    std::vector<QVector3D> colors;
-    colors.reserve(m_mhrData.faces().size());
-
-    for (std::int32_t i : m_mhrData.faces())
-    {
-        if (i < 0 || static_cast<std::size_t>(i) >= influence.size()) {
-            return {};
-        }
-
-        colors.push_back(influenceToColor(influence[i]));
-    }
-
-    return colors;
-}
-
-void OpenGLWidget::setHeatmapParameter(int index)
-{
-    m_currentColors = calculateHeatmapColors(index);
-
-    if (m_currentColors.empty())
-        return;
-
-    makeCurrent();
-
-    glBindBuffer(GL_ARRAY_BUFFER, colorVbo);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        m_currentColors.size() * sizeof(QVector3D),
-        m_currentColors.data(),
-        GL_DYNAMIC_DRAW
-        );
-
-    doneCurrent();
-    update();
-}
-
-void OpenGLWidget::clearHeatmap()
-{
-    m_currentColors.assign(
-        m_currentVertices.size(),
-        QVector3D(1.0f, 1.0f, 1.0f)
-        );
-
-    makeCurrent();
-
-    glBindBuffer(GL_ARRAY_BUFFER, colorVbo);
-    glBufferData(
-        GL_ARRAY_BUFFER,
-        m_currentColors.size() * sizeof(QVector3D),
-        m_currentColors.data(),
-        GL_DYNAMIC_DRAW
-        );
-
-    doneCurrent();
-    update();
 }

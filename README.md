@@ -14,7 +14,7 @@ The project has two parts:
 
 > Work in progress.
 
-![AvatarStudio viewer](docs/screenshot.png)
+<img src="docs/screenshot.png" alt="AvatarStudio viewer" width="640">
 
 ## Repository layout
 
@@ -39,6 +39,40 @@ AvatarStudio/
 - Live mesh deformation from the MHR identity basis
 - Influence heatmap on slider hover
 - Camera with orbit, pan and zoom (mouse + wheel); Reset button
+
+### Node Graph tab
+
+A visual editor for building and running different pipelines as graphs of nodes.
+Built for experiments on the reconstruction error of 3D morphable models
+(3DMMs): a graph generates a body mesh from model parameters, measures it
+(waist, bust, hip circumferences), and compares the result with target tape
+measurements, reporting the error per measurement and overall (MAE). Changing
+parameters and re-running shows the new mesh and error immediately, so
+different shapes and targets are quick to try. 
+
+> Only MHR is supported for now; comparing the outputs of different 3DMMs in one graph is planned future work.
+
+<img src="docs/screenshot2.png" alt="Node Graph tab" width="640">
+
+- **Canvas** — right-click (or **Add Node**) to add nodes; drag from pin to
+  pin to connect; Alt-click a pin to disconnect; Delete removes the
+  selection; **F** frames all nodes.
+- **Nodes** — MHR Parameters → MHR Mesh, 3D Viewport (sends the mesh to the
+  3D Viewer tab), Anthropometric Measurement, Target Measurements,
+  Measurement Comparison, plus basic number/text inputs, Multiply and Output.
+- **Running** — **Run Graph** (Ctrl+R) runs everything; **Run Selected Node**
+  (Ctrl+Shift+R) runs a node and its upstream; results are cached and only
+  invalidated nodes re-run. **Clear Results** drops all caches.
+- **Properties panel** (right) — name, editable properties, execution status,
+  result and pin connections of the selected node.
+- **Result preview** — opens next to the canvas when a run sends a mesh to a
+  3D Viewport node; toggle it with the **Preview** toolbar button.
+- **Bottom panels** — execution log and Experiment Results (measurement
+  comparison tables).
+- **Examples / Save / Load** — example graphs from the **Examples** menu;
+  graphs are saved as JSON and the last one is reopened on start.
+  **Capture Viewer Parameters** copies the 3D Viewer's slider values into the
+  selected MHR Parameters node.
 
 ### Requirements
 

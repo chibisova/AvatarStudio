@@ -1,0 +1,106 @@
+{
+  "format": "avatarstudio.mhr_measurements",
+  "version": 1,
+  "source": "python-fitting/export/export_measurement_definitions.py",
+  "definition_sources": {
+    "joints": "python-fitting/experiments/measurement_recovery.py CIRCUMFERENCES",
+    "anchors": "python-fitting/experiments/locked_edit.py ANCHORS",
+    "algorithm": "python-fitting/measurements/measurement_engine.py measure_circumference"
+  },
+  "model": {
+    "lod": 1,
+    "identity_parameters": 45,
+    "pose": "zero",
+    "vertex_count": 18439,
+    "face_count": 36874,
+    "units": "cm",
+    "up_axis": "+Y"
+  },
+  "joint_positions_cm": {
+    "c_spine0": [
+      2.3428209225466413e-15,
+      94.42069244384766,
+      -3.253567695617676
+    ],
+    "c_spine1": [
+      5.664640831463908e-16,
+      105.46187591552734,
+      -2.1497600078582764
+    ],
+    "c_spine2": [
+      5.664640831463908e-16,
+      116.39864349365234,
+      -4.745058536529541
+    ],
+    "c_spine3": [
+      5.664640831463908e-16,
+      134.8317108154297,
+      -3.7130086421966553
+    ]
+  },
+  "measurements": [
+    {
+      "key": "waist",
+      "label": "Waist circumference",
+      "kind": "plane_circumference",
+      "unit": "cm",
+      "joints": [
+        "c_spine1",
+        "c_spine2"
+      ],
+      "plane_origin": [
+        5.664640831463908e-16,
+        110.93025970458984,
+        -3.4474092721939087
+      ],
+      "plane_normal": [
+        0.0,
+        10.936767578125,
+        -2.5952985286712646
+      ],
+      "anchor_vertex": 5707
+    },
+    {
+      "key": "bust",
+      "label": "Bust circumference",
+      "kind": "plane_circumference",
+      "unit": "cm",
+      "joints": [
+        "c_spine2",
+        "c_spine3"
+      ],
+      "plane_origin": [
+        5.664640831463908e-16,
+        125.61517715454102,
+        -4.229033589363098
+      ],
+      "plane_normal": [
+        0.0,
+        18.433067321777344,
+        1.0320498943328857
+      ],
+      "anchor_vertex": 5702
+    },
+    {
+      "key": "hip",
+      "label": "Hip circumference",
+      "kind": "plane_circumference",
+      "unit": "cm",
+      "joints": [
+        "c_spine0",
+        "c_spine1"
+      ],
+      "plane_origin": [
+        1.454642502846516e-15,
+        99.9412841796875,
+        -2.701663851737976
+      ],
+      "plane_normal": [
+        -1.7763568394002505e-15,
+        11.041183471679688,
+        1.1038076877593994
+      ],
+      "anchor_vertex": 5716
+    }
+  ]
+}

@@ -12,31 +12,39 @@
 
 #include "OBJLoader.h"
 #include "camera.h"
-#include "mhridentitydata.h"
+#include "human/meshdisplay.h"
 
-class OpenGLWidget : public QOpenGLWidget, protected QOpenGLFunctions
+// Generic 3D viewer for human::HumanMesh of any representation. Meshes are
+// converted into the display frame (viewer::toDisplayGeometry: axes, units,
+// normals, winding) on a copy; the shown HumanMesh is never modified.
+// Representation-specific controls (MHR sliders/heatmap) live outside, in
+// mhr::MhrViewerController, and talk to this widget only through
+// human::MeshDisplay.
+class OpenGLWidget : public QOpenGLWidget, protected QOpenGLFunctions, public human::MeshDisplay
 {
+    Q_OBJECT
+
 public:
     explicit OpenGLWidget(QWidget *parent = nullptr);
-    void setIdentityParameter(int index, float value);
-    int identityParameterCount() const;
 
-    struct IdentityParameter
-    {
-        QString name;
-        float value;
-        float min;
-        float max;
-    };
+    // human::MeshDisplay
+    bool displayMesh(const human::HumanMeshPtr& mesh, QString* error) override;
+    human::HumanMeshPtr displayedMesh() const override { return m_mesh; }
+    void setVertexOverlay(std::vector<float> values) override;
+    // Removes the displayed mesh; the view renders empty until the next
+    // displayMesh(). Emits meshChanged.
+    void clearMesh();
 
-    const IdentityParameter& identityParameter(int index) const;
+    // Blue -> cyan -> green -> yellow -> red for [0, 1].
+    static QVector3D influenceToColor(float influence);
 
-    std::vector<float> calculateInfluence(int index);
-    QVector3D influenceToColor(float influence);
-    std::vector<QVector3D> calculateHeatmapColors(int index);
+    // Rendered (triangle-expanded) data, for tests.
+    const std::vector<QVector3D>& renderPositions() const { return m_currentVertices; }
+    const std::vector<QVector3D>& renderNormals() const { return m_currentNormals; }
+    const std::vector<QVector3D>& renderColors() const { return m_currentColors; }
 
-    void setHeatmapParameter(int index);
-    void clearHeatmap();
+signals:
+    void meshChanged();
 
 protected:
     void initializeGL() override;
@@ -72,67 +80,26 @@ private:
 
     bool isPanning = false;
 
-    std::vector<QVector3D> m_neutralVertices;
     std::vector<QVector3D> m_currentVertices;
     std::vector<QVector3D> m_currentNormals;
     std::vector<QVector3D> m_currentColors;
 
-    std::vector<QVector3D> calculateSmoothNormals(
+public:
+    // Smooth per-vertex normals, expanded in triangle-list order.
+    static std::vector<QVector3D> calculateSmoothNormals(
         const std::vector<QVector3D>& vertices,
         const std::vector<std::int32_t>& faces
         );
 
-    std::vector<IdentityParameter> identityParameters = {
-        {"I_0",  0.0f, -2.0f, 2.0f},
-        {"I_1",  0.0f, -2.0f, 2.0f},
-        {"I_2",  0.0f, -2.0f, 2.0f},
-        {"I_3",  0.0f, -2.0f, 2.0f},
-        {"I_4",  0.0f, -2.0f, 2.0f},
-        {"I_5",  0.0f, -2.0f, 2.0f},
-        {"I_6",  0.0f, -2.0f, 2.0f},
-        {"I_7",  0.0f, -2.0f, 2.0f},
-        {"I_8",  0.0f, -2.0f, 2.0f},
-        {"I_9",  0.0f, -2.0f, 2.0f},
-        {"I_10", 0.0f, -2.0f, 2.0f},
-        {"I_11", 0.0f, -2.0f, 2.0f},
-        {"I_12", 0.0f, -2.0f, 2.0f},
-        {"I_13", 0.0f, -2.0f, 2.0f},
-        {"I_14", 0.0f, -2.0f, 2.0f},
-        {"I_15", 0.0f, -2.0f, 2.0f},
-        {"I_16", 0.0f, -2.0f, 2.0f},
-        {"I_17", 0.0f, -2.0f, 2.0f},
-        {"I_18", 0.0f, -2.0f, 2.0f},
-        {"I_19", 0.0f, -2.0f, 2.0f},
-        {"I_20", 0.0f, -2.0f, 2.0f},
-        {"I_21", 0.0f, -2.0f, 2.0f},
-        {"I_22", 0.0f, -2.0f, 2.0f},
-        {"I_23", 0.0f, -2.0f, 2.0f},
-        {"I_24", 0.0f, -2.0f, 2.0f},
-        {"I_25", 0.0f, -2.0f, 2.0f},
-        {"I_26", 0.0f, -2.0f, 2.0f},
-        {"I_27", 0.0f, -2.0f, 2.0f},
-        {"I_28", 0.0f, -2.0f, 2.0f},
-        {"I_29", 0.0f, -2.0f, 2.0f},
-        {"I_30", 0.0f, -2.0f, 2.0f},
-        {"I_31", 0.0f, -2.0f, 2.0f},
-        {"I_32", 0.0f, -2.0f, 2.0f},
-        {"I_33", 0.0f, -2.0f, 2.0f},
-        {"I_34", 0.0f, -2.0f, 2.0f},
-        {"I_35", 0.0f, -2.0f, 2.0f},
-        {"I_36", 0.0f, -2.0f, 2.0f},
-        {"I_37", 0.0f, -2.0f, 2.0f},
-        {"I_38", 0.0f, -2.0f, 2.0f},
-        {"I_39", 0.0f, -2.0f, 2.0f},
-        {"I_40", 0.0f, -2.0f, 2.0f},
-        {"I_41", 0.0f, -2.0f, 2.0f},
-        {"I_42", 0.0f, -2.0f, 2.0f},
-        {"I_43", 0.0f, -2.0f, 2.0f},
-        {"I_44", 0.0f, -2.0f, 2.0f}
-    };
+private:
+    void updateColors();
+
+    human::HumanMeshPtr m_mesh;
+    std::vector<std::int32_t> m_displayTriangles; // winding as rendered
+    std::vector<float> m_overlay;                 // per vertex; empty = none
 
     bool m_meshDirty = false;
-
-    MHRIdentityData m_mhrData;
+    bool m_colorsDirty = false;
 };
 
 #endif // OPENGLWIDGET_H
